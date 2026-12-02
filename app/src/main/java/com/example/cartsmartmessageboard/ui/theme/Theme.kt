@@ -34,7 +34,7 @@ private val LightColorScheme = lightColorScheme(
 )
 
 @Composable
-fun CartSmartMessageBoardTheme(
+fun HomeScreenAppTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     // Dynamic color is available on Android 12+
     dynamicColor: Boolean = true,
@@ -56,3 +56,10 @@ fun CartSmartMessageBoardTheme(
         content = content
     )
 }
+
+@Composable
+fun CartSmartMessageBoardTheme(
+    darkTheme: Boolean = isSystemInDarkTheme(),
+    dynamicColor: Boolean = true,
+    content: @Composable () -> Unit
+) = HomeScreenAppTheme(darkTheme, dynamicColor, content)
