@@ -72,6 +72,16 @@ import androidx.navigation.compose.rememberNavController
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.firestore.FirebaseFirestore
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.ui.text.input.ImeAction
+import com.google.firebase.Firebase
+import com.google.firebase.firestore.FieldValue
+import com.google.firebase.firestore.Query
+import com.google.firebase.firestore.firestore
+
 
 
 // ---- Palette ------------------------------------------------------------
@@ -107,6 +117,12 @@ data class InfoSection(
     val route: String? = null
 )
 
+data class Post(
+    val id: String,
+    val username: String,
+    val text: String
+)
+
 
 // ---- Activity -----------------------------------------------------------
 class MainActivity : ComponentActivity() {
@@ -122,28 +138,33 @@ class MainActivity : ComponentActivity() {
 
 
         setContent {
-            MaterialTheme {
-                Surface(modifier = Modifier.fillMaxSize(), color = ScreenBg) {
-                    var currentUser by remember { mutableStateOf<FirebaseUser?>(auth.currentUser) }
+            CartSmartApp(auth = auth, db = db)
+        }
+    }
+}
 
+@Composable
+fun CartSmartApp(auth: FirebaseAuth, db: FirebaseFirestore) {
+    MaterialTheme {
+        Surface(modifier = Modifier.fillMaxSize(), color = ScreenBg) {
+            var currentUser by remember { mutableStateOf(auth.currentUser) }
 
-                    if (currentUser != null) {
-                        HomeScreen(
-                            user = currentUser!!,
-                            db = db,
-                            onLogout = {
-                                auth.signOut()
-                                currentUser = null
-                            }
-                        )
-                    } else {
-                        AuthScreen(
-                            auth = auth,
-                            db = db,
-                            onAuthSuccess = { user -> currentUser = user }
-                        )
+            if (currentUser != null) {
+                HomeScreen(
+                    user = currentUser!!,
+                    db = db,
+                    onLogout = {
+                        auth.signOut()
+                        currentUser = null
                     }
-                }
+
+                )
+            } else {
+                AuthScreen(
+                    auth = auth,
+                    db = db,
+                    onAuthSuccess = { user -> currentUser = user }
+                )
             }
         }
     }
@@ -550,7 +571,7 @@ fun HomeScreen(
             PlaceholderPage("Price comparison", navController)
         }
         composable(Screen.Chat.route) {
-            PlaceholderPage("Chat", navController)
+            MessageBoardScreen(user = user, navController = navController)
         }
         composable(Screen.Stores.route) {
             PlaceholderPage("Stores available", navController)
@@ -1165,6 +1186,7 @@ private fun LogoutPage(
                     shape = RoundedCornerShape(7.dp)
                 ) {
                     Text("Logout")
+
                 }
             }
         }
@@ -1190,6 +1212,211 @@ private fun LogoutPage(
                 }
             }
         )
+    }
+}
+
+// ---- Message board destination -----------------------------------------
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun MessageBoardScreen(
+    user: FirebaseUser,
+    navController: NavHostController
+) {
+    val db = remember { Firebase.firestore }
+    var text by remember { mutableStateOf("") }
+    var status by remember { mutableStateOf("Connecting...") }
+    var myUsername by remember { mutableStateOf("") }
+    val posts = remember { mutableStateListOf<Post>() }
+    val listState = rememberLazyListState()
+
+
+    // Posts live in Firestore at rooms/general/posts.
+    val postsRef = remember {
+        db.collection("rooms").document("general").collection("posts")
+    }
+
+
+    // Pull the signed-in user's username once, same field the top bar reads.
+    LaunchedEffect(user.uid) {
+        db.collection("users").document(user.uid).get()
+            .addOnSuccessListener { document ->
+                if (document != null && document.exists()) {
+                    myUsername = document.getString("username") ?: ""
+                }
+            }
+    }
+
+
+    DisposableEffect(Unit) {
+        val listener = postsRef
+            .orderBy("createdAt", Query.Direction.DESCENDING)
+            .addSnapshotListener { snapshot, error ->
+                if (error != null) {
+                    status = "Error: ${error.message}"
+                    return@addSnapshotListener
+                }
+                if (snapshot != null) {
+                    posts.clear()
+                    snapshot.documents.forEach { doc ->
+                        posts.add(
+                            Post(
+                                id = doc.id,
+                                username = doc.getString("username") ?: "USERNAME",
+                                text = doc.getString("text") ?: ""
+                            )
+                        )
+                    }
+                    status = if (snapshot.metadata.isFromCache) "Offline (cached)" else "Live"
+                }
+            }
+        onDispose { listener.remove() }
+    }
+
+
+    LaunchedEffect(posts.size) {
+        if (posts.isNotEmpty()) listState.animateScrollToItem(0)
+    }
+
+
+    Scaffold(
+        containerColor = CartBackground,
+        topBar = {
+            TopAppBar(
+                title = {
+                    Text(
+                        text = "CartSmart Message Board",
+                        color = CartGreen,
+                        fontSize = 26.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                },
+                navigationIcon = {
+                    IconButton(onClick = { navController.popBackStack() }) {
+                        Text("←", fontSize = 30.sp, color = Color.Black)
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = CartBackground
+                )
+            )
+        },
+        bottomBar = {
+            Surface(color = CartBackground) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp)
+                        .navigationBarsPadding(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedTextField(
+                        value = text,
+                        onValueChange = { text = it },
+                        singleLine = true,
+                        shape = RoundedCornerShape(50),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = FieldOutline,
+                            unfocusedBorderColor = FieldOutline,
+                            focusedContainerColor = Color.White,
+                            unfocusedContainerColor = Color.White,
+                            cursorColor = CartGreen
+                        ),
+                        modifier = Modifier.weight(1f)
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Button(
+                        onClick = {
+                            val clean = text.trim()
+                            if (clean.isNotEmpty()) {
+                                postsRef.add(
+                                    hashMapOf(
+                                        "text" to clean,
+                                        // Username straight from the signed-in user's doc
+                                        "username" to myUsername.ifBlank { "USERNAME" },
+                                        "uid" to user.uid,
+                                        "createdAt" to FieldValue.serverTimestamp()
+                                    )
+                                )
+                                text = ""
+                            }
+                        },
+                        enabled = myUsername.isNotBlank() && text.isNotBlank(),
+                        shape = RoundedCornerShape(50),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = ButtonGrey,
+                            contentColor = Color.White,
+                            disabledContainerColor = ButtonGrey.copy(alpha = 0.5f),
+                            disabledContentColor = Color.White.copy(alpha = 0.8f)
+                        ),
+                        modifier = Modifier.height(52.dp)
+                    ) {
+                        Text("Send", fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+        }
+    ) { innerPadding ->
+        LazyColumn(
+            state = listState,
+            reverseLayout = true,
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .background(CartBackground),
+            contentPadding = PaddingValues(horizontal = 24.dp, vertical = 12.dp)
+        ) {
+            if (posts.isEmpty() && status.startsWith("Error")) {
+                item {
+                    Text(
+                        text = status,
+                        color = MaterialTheme.colorScheme.error,
+                        fontSize = 13.sp,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth().padding(16.dp)
+                    )
+                }
+            }
+            items(posts) { post ->
+                MessageBubble(post)
+            }
+        }
+    }
+}
+
+
+@Composable
+private fun MessageBubble(post: Post) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Text(
+            text = post.username,
+            color = CartGreen,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.SemiBold,
+            letterSpacing = 1.sp,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth()
+        )
+        Spacer(Modifier.height(6.dp))
+        Surface(
+            color = Color(0xFFD9DDE6),
+            shape = RoundedCornerShape(28.dp),
+            modifier = Modifier.fillMaxWidth(0.9f)
+        ) {
+            Text(
+                text = post.text,
+                color = Color.Black,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp)
+            )
+        }
     }
 }
 
