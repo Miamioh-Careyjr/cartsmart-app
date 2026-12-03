@@ -175,7 +175,7 @@ private fun ListRow(p: Product, quantity: Int, onQuantity: (String, Int) -> Unit
             }
             if (same.walmartPackageDiffers && w != null) {
                 Text(
-                    "Walmart sells ${w.size ?: "a different size"} for ${money(w.price)}",
+                    "Walmart's listing: ${w.size ?: "different size"}, ${money(w.price)}",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
