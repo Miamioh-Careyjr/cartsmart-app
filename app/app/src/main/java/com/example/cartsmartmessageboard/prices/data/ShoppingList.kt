@@ -14,6 +14,16 @@ class ShoppingList(context: Context) {
     fun set(productId: String, quantity: Int) {
         val next = _items.value.toMutableMap()
         if (quantity <= 0) next.remove(productId) else next[productId] = quantity
+        save(next)
+    }
+
+    /** Drops items the price job no longer tracks, which otherwise stay in the tab's count. */
+    fun keepOnly(productIds: Set<String>) {
+        val next = _items.value.filterKeys { it in productIds }
+        if (next.size != _items.value.size) save(next)
+    }
+
+    private fun save(next: Map<String, Int>) {
         _items.value = next
         prefs.edit().putString("items", next.entries.joinToString(";") { "${it.key}=${it.value}" }).apply()
     }

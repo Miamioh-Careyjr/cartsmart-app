@@ -33,6 +33,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.cartsmartmessageboard.R
 import com.example.cartsmartmessageboard.prices.data.Listing
+import com.example.cartsmartmessageboard.prices.data.Loaded
 import com.example.cartsmartmessageboard.prices.data.Product
 import com.example.cartsmartmessageboard.prices.data.Store
 import kotlinx.coroutines.flow.Flow
@@ -43,7 +44,7 @@ fun ProductDetailScreen(
     product: Product,
     stores: Map<String, Store>,
     quantity: Int,
-    listingsFlow: Flow<Map<String, List<Listing>>>,
+    listingsFlow: Flow<Loaded<Map<String, List<Listing>>>>,
     onQuantity: (Int) -> Unit,
     onBack: () -> Unit,
 ) {
@@ -76,11 +77,20 @@ fun ProductDetailScreen(
                     QuantityStepper(quantity, onQuantity, label = "On your list")
                 }
             }
-            items(product.best.sortedBy { storeRank(it.storeId) }, key = { "best-" + it.storeId }) { l ->
+            items(product.best.distinctBy { it.storeId }.sortedBy { storeRank(it.storeId) }, key = { "best-" + it.storeId }) { l ->
                 BestCard(l, product)
             }
 
-            val all = listings.orEmpty().entries
+            listings?.error?.let { err ->
+                item(key = "listings-error") {
+                    Text(
+                        "Couldn't load every listing: $err",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+            }
+            val all = listings?.data.orEmpty().entries
                 .filter { it.value.size > 1 }
                 .sortedBy { storeRank(it.key) }
             for ((storeId, rows) in all) {
@@ -102,7 +112,8 @@ fun ProductDetailScreen(
                     }
                 }
                 if (open) {
-                    items(rows, key = { "row-" + it.itemId }) { l -> ListingRow(l) }
+                    // The store ID is in the key because two stores can use the same item ID (Dec 2 review).
+                    items(rows, key = { "row-$storeId-${it.itemId}" }) { l -> ListingRow(l) }
                 }
             }
         }

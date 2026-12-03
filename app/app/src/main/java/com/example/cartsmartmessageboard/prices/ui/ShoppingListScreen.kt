@@ -2,6 +2,7 @@ package com.example.cartsmartmessageboard.prices.ui
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -11,10 +12,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Card
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -23,28 +26,51 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.cartsmartmessageboard.prices.data.KROGER_ID
+import com.example.cartsmartmessageboard.prices.data.Loaded
+import com.example.cartsmartmessageboard.prices.data.NotCompared
 import com.example.cartsmartmessageboard.prices.data.Product
 import com.example.cartsmartmessageboard.prices.data.WALMART_ID
 import com.example.cartsmartmessageboard.prices.data.sameAmount
+import com.example.cartsmartmessageboard.prices.data.whyNotCompared
 import kotlin.math.abs
 import kotlin.math.min
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ShoppingListScreen(
-    products: List<Product>,
+    state: Loaded<List<Product>>,
     list: Map<String, Int>,
     onQuantity: (String, Int) -> Unit,
     onOpen: (String) -> Unit,
+    onDropMissing: () -> Unit,
 ) {
-    val rows = products.filter { it.id in list }
+    val rows = state.data.filter { it.id in list }
+    val missing = list.keys.count { id -> state.data.none { it.id == id } }
     Column(Modifier.fillMaxSize()) {
         TopAppBar(title = { Text("My list") })
-        if (rows.isEmpty()) {
-            Text("Your list is empty. Add items from Prices.", Modifier.padding(16.dp))
-        } else {
-            LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                item { Totals(rows, list) }
+        when {
+            state.loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator()
+            }
+            state.error != null && state.data.isEmpty() ->
+                Text("Couldn't load prices: ${state.error}", Modifier.padding(16.dp))
+            rows.isEmpty() && missing == 0 ->
+                Text("Your list is empty. Add items from Prices.", Modifier.padding(16.dp))
+            else -> LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (missing > 0) {
+                    item {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                if (missing == 1) "1 saved item is no longer on the price list."
+                                else "$missing saved items are no longer on the price list.",
+                                style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.weight(1f),
+                            )
+                            TextButton(onClick = onDropMissing, modifier = Modifier.testTag("dropMissing")) { Text("Remove") }
+                        }
+                    }
+                }
+                if (rows.isNotEmpty()) item { Totals(rows, list) }
                 items(rows, key = { it.id }) { p ->
                     Column {
                         ListRow(p, list[p.id] ?: 0, onQuantity, onOpen)
@@ -67,7 +93,8 @@ private fun Totals(rows: List<Product>, list: Map<String, Int>) {
     val kroger = both.sumOf { (p, s) -> s.kroger * qty(p) }
     val walmart = both.sumOf { (p, s) -> s.walmart * qty(p) }
     val split = both.sumOf { (p, s) -> min(s.kroger, s.walmart) * qty(p) }
-    val left = rows - both.map { it.first }.toSet()
+    val oneStore = rows.filter { it.whyNotCompared() == NotCompared.ONE_STORE }
+    val sizesUnknown = rows.filter { it.whyNotCompared() == NotCompared.SIZES_UNKNOWN }
 
     Card(Modifier.fillMaxWidth().testTag("totals")) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -89,9 +116,16 @@ private fun Totals(rows: List<Product>, list: Map<String, Int>) {
                     Text("Each item where it's cheaper: ${money(split)}", style = MaterialTheme.typography.bodyMedium)
                 }
             }
-            if (left.isNotEmpty()) {
+            if (oneStore.isNotEmpty()) {
                 Text(
-                    "Not in the totals (only one store has a listing): " + left.joinToString(", ") { it.name },
+                    "Not in the totals, only one store has it: " + oneStore.joinToString(", ") { it.name },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            if (sizesUnknown.isNotEmpty()) {
+                Text(
+                    "Not in the totals, the sizes can't be matched: " + sizesUnknown.joinToString(", ") { it.name },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -124,9 +158,10 @@ private fun ListRow(p: Product, quantity: Int, onQuantity: (String, Int) -> Unit
             QuantityStepper(quantity, { onQuantity(p.id, it) })
         }
         if (same == null) {
+            // Different or unknown amounts, so each price shows its own size and neither is bold.
             Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                StorePrice("Kroger", k?.price, bold = false)
-                StorePrice("Walmart", w?.price, bold = false)
+                StorePrice("Kroger", k?.price, bold = false, size = k?.size)
+                StorePrice("Walmart", w?.price, bold = false, size = w?.size)
             }
         } else {
             Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -158,9 +193,13 @@ private fun amountText(amount: Double, unit: String): String {
 }
 
 @Composable
-private fun StorePrice(store: String, price: Double?, bold: Boolean) {
+private fun StorePrice(store: String, price: Double?, bold: Boolean, size: String? = null) {
     Text(
-        if (price == null) "$store: none" else "$store ${money(price)}",
+        when {
+            price == null -> "$store: none"
+            size != null -> "$store ${money(price)} ($size)"
+            else -> "$store ${money(price)}"
+        },
         style = MaterialTheme.typography.bodySmall,
         fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal,
     )

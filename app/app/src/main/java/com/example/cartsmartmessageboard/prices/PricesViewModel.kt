@@ -24,6 +24,9 @@ class PricesViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setQuantity(productId: String, quantity: Int) = list.set(productId, quantity)
 
+    /** Removes saved items that aren't in the current product list. */
+    fun dropMissing() = list.keepOnly(products.value.data.map { it.id }.toSet())
+
     /** Kroger and Walmart always, plus any Google Shopping store that has this product. */
     fun listings(product: Product) =
         repo.listings(product.id, (listOf(KROGER_ID, WALMART_ID) + product.best.map { it.storeId }).distinct())

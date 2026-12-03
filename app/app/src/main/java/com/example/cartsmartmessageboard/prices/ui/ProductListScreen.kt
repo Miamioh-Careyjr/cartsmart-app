@@ -65,6 +65,8 @@ fun ProductListScreen(
             }
             state.error != null && state.data.isEmpty() ->
                 Text("Couldn't load prices: ${state.error}", Modifier.padding(16.dp))
+            state.data.isEmpty() ->
+                Text("No prices yet.", Modifier.padding(16.dp))
             shown.isEmpty() ->
                 Text("No items match \"$query\".", Modifier.padding(16.dp))
             else -> LazyColumn(contentPadding = PaddingValues(vertical = 8.dp)) {
@@ -81,6 +83,7 @@ fun ProductListScreen(
 
 private fun statusLine(state: Loaded<List<Product>>): String {
     if (state.loading) return "Loading prices"
+    if (state.error != null) return "Couldn't refresh, showing saved prices"
     if (state.fromCache) return "Offline, showing saved prices"
     val newest = state.data.mapNotNull { it.updatedAt }.maxOrNull()
     return listOfNotNull("Oxford, OH", ago(newest)?.let { "updated $it" }).joinToString(", ")
