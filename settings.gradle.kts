@@ -22,5 +22,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "CartSmartMessageBoard"
+rootProject.name = "HomeScreenApp"
 include(":app")
