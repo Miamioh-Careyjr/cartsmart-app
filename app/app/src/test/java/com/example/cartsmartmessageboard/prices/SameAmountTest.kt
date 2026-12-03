@@ -48,12 +48,19 @@ class SameAmountTest {
     }
 
     @Test
-    fun zeroWalmartUnitPriceIsLeftOut() {
-        val p = product(
+    fun zeroWalmartUnitPriceNeverGivesZero() {
+        // Same size text: the sticker price counts, not $0.
+        val same = product(
             listing(KROGER_ID, 3.49, 0.027, "fl oz", "1 gal"),
             listing(WALMART_ID, 3.28, 0.0, "fl oz", "1 gal"),
+        ).sameAmount()!!
+        assertEquals(3.28, same.walmart, 0.001)
+        // Different size text: left out.
+        val differs = product(
+            listing(KROGER_ID, 3.49, 0.027, "fl oz", "1 gal"),
+            listing(WALMART_ID, 1.98, 0.0, "fl oz", "half gal"),
         )
-        assertNull(p.sameAmount())
+        assertNull(differs.sameAmount())
     }
 
     @Test
