@@ -54,20 +54,40 @@ data class Product(
  */
 data class SameAmount(val amount: Double, val unit: String, val kroger: Double, val walmart: Double, val walmartPackageDiffers: Boolean)
 
+/** Why an item on My list isn't in the totals. */
+enum class NotCompared { ONE_STORE, SIZES_UNKNOWN }
+
+/**
+ * Null when the two prices can't be put on the same amount. Without matching unit prices, the
+ * sticker prices only count when both stores list the same size text ("1 gal" and "1 gal").
+ * Dec 2 review: before this, a 16 oz jar and a 64 oz jar could be added up as the same thing.
+ */
 fun Product.sameAmount(): SameAmount? {
     val k = bestAt(KROGER_ID) ?: return null
     val w = bestAt(WALMART_ID) ?: return null
-    val kPrice = k.price ?: return null
-    val wPrice = w.price ?: return null
+    val kPrice = k.price?.takeIf { it > 0 } ?: return null
+    val wPrice = w.price?.takeIf { it > 0 } ?: return null
     val kUnit = k.unitPrice
     val wUnit = w.unitPrice
-    if (kUnit == null || wUnit == null || kUnit <= 0 || k.unit == null || k.unit != w.unit) {
-        return SameAmount(1.0, "package", kPrice, wPrice, walmartPackageDiffers = false)
+    if (kUnit == null || wUnit == null || kUnit <= 0 || wUnit <= 0 || k.unit == null || k.unit != w.unit) {
+        return if (sameSizeText(k.size, w.size)) SameAmount(1.0, "package", kPrice, wPrice, walmartPackageDiffers = false) else null
     }
     val amount = kPrice / kUnit
     val walmartAmount = wPrice / wUnit
     val differs = kotlin.math.abs(walmartAmount - amount) / amount > 0.03
     return SameAmount(amount, k.unit, kPrice, if (differs) wUnit * amount else wPrice, differs)
+}
+
+fun Product.whyNotCompared(): NotCompared? = when {
+    sameAmount() != null -> null
+    bestAt(KROGER_ID)?.price == null || bestAt(WALMART_ID)?.price == null -> NotCompared.ONE_STORE
+    else -> NotCompared.SIZES_UNKNOWN
+}
+
+/** "16 oz" and "16 OZ." match; "16 oz" and "64 oz" don't. A missing size never matches. */
+internal fun sameSizeText(a: String?, b: String?): Boolean {
+    val norm = { s: String -> s.lowercase().replace(Regex("\\s+"), "").trimEnd('.') }
+    return a != null && b != null && norm(a).isNotEmpty() && norm(a) == norm(b)
 }
 
 data class Store(

@@ -39,8 +39,13 @@ fun CartSmartApp(vm: PricesViewModel = viewModel()) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var openId by rememberSaveable { mutableStateOf<String?>(null) }
     var query by rememberSaveable { mutableStateOf("") }
+    val open = openId?.let { id -> products.data.firstOrNull { it.id == id } }
+    // Only items the price job still tracks count; My list offers to clear the rest (Dec 2 review).
+    val known = products.data.map { it.id }.toSet()
+    val listCount = if (products.loading) 0 else list.filterKeys { it in known }.values.sum()
 
-    BackHandler(enabled = openId != null) { openId = null }
+    // Only while a product page is showing, so Back isn't swallowed during the first load.
+    BackHandler(enabled = open != null) { openId = null }
 
     Scaffold(
         // Each price screen's TopAppBar handles the status bar, so the Scaffold only pads for the bottom bar.
@@ -58,7 +63,7 @@ fun CartSmartApp(vm: PricesViewModel = viewModel()) {
                     selected = tab == 1,
                     onClick = { tab = 1; openId = null },
                     icon = { Icon(painterResource(R.drawable.ic_list), contentDescription = null) },
-                    label = { Text(if (list.isEmpty()) "My list" else "My list (${list.values.sum()})") },
+                    label = { Text(if (listCount == 0) "My list" else "My list ($listCount)") },
                     modifier = Modifier.testTag("tab_list"),
                 )
                 NavigationBarItem(
@@ -73,7 +78,6 @@ fun CartSmartApp(vm: PricesViewModel = viewModel()) {
     ) { padding ->
         // consumeWindowInsets stops MessageBoard's systemBarsPadding from adding the bottom bar's space twice.
         Box(Modifier.padding(padding).consumeWindowInsets(padding)) {
-            val open = openId?.let { id -> products.data.firstOrNull { it.id == id } }
             when {
                 open != null -> {
                     val flow = remember(open.id) { vm.listings(open) }
@@ -95,10 +99,11 @@ fun CartSmartApp(vm: PricesViewModel = viewModel()) {
                     onQuantity = vm::setQuantity,
                 )
                 tab == 1 -> ShoppingListScreen(
-                    products = products.data,
+                    state = products,
                     list = list,
                     onQuantity = vm::setQuantity,
                     onOpen = { openId = it },
+                    onDropMissing = vm::dropMissing,
                 )
                 else -> MessageBoard()
             }

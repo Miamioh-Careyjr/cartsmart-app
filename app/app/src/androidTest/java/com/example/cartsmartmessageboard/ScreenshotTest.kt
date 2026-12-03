@@ -1,7 +1,11 @@
 package com.example.cartsmartmessageboard
 
+import android.content.Context
 import android.graphics.Bitmap
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodes
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -9,6 +13,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
+import androidx.test.core.app.ApplicationProvider
 import androidx.test.core.graphics.writeToTestStorage
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -21,18 +26,30 @@ import com.google.firebase.firestore.firestore
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.ExternalResource
 import org.junit.runner.RunWith
 import java.util.concurrent.TimeUnit
 
 /**
  * Walks through every tab with live Firestore data, saves a screenshot of each, and writes what
- * Firestore held at that moment to summary.txt. Jacob's private repo (gearity/cartsmart-android)
- * runs it on a GitHub emulator, since this repo doesn't hold google-services.json.
+ * Firestore held at that moment to summary.txt. This repo's "Android test" workflow runs it on a GitHub
+ * emulator (Actions tab), with google-services.json from the GOOGLE_SERVICES_JSON secret.
  * In Android Studio: right-click this file > Run, with an emulator or phone connected.
+ * It empties My list on that device first.
  */
 @RunWith(AndroidJUnit4::class)
 class ScreenshotTest {
-    @get:Rule
+    // Runs before the app starts. My list is saved on the device, so a second run would find milk
+    // already added and no "Add to list" button (Dec 2 review).
+    @get:Rule(order = 0)
+    val emptyList = object : ExternalResource() {
+        override fun before() {
+            ApplicationProvider.getApplicationContext<Context>()
+                .getSharedPreferences("shopping_list", Context.MODE_PRIVATE).edit().clear().commit()
+        }
+    }
+
+    @get:Rule(order = 1)
     val rule = createAndroidComposeRule<MainActivity>()
 
     private fun shot(name: String) {
@@ -48,8 +65,10 @@ class ScreenshotTest {
     private fun addFirstMatch(term: String) {
         rule.onNodeWithTag("search").performTextClearance()
         rule.onNodeWithTag("search").performTextInput(term)
-        waitForTag("addButton")
-        rule.onAllNodesWithTag("addButton").onFirst().performClick()
+        // Only an "Add" button. A "Remove" button means that item is already on the list.
+        val add = hasTestTag("addButton") and hasText("Add")
+        rule.waitUntil(60_000) { rule.onAllNodes(add).fetchSemanticsNodes().isNotEmpty() }
+        rule.onAllNodes(add).onFirst().performClick()
     }
 
     @Test
